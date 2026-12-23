@@ -1,6 +1,6 @@
 {
   "name": "deepseek-search",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Web search and page fetching for Claude Code: the local DonSeTch and Firecrawl Local first when installed, DeepSeek's Search and Fetch APIs as fallback. The built-in WebSearch/WebFetch stay available when every path fails.",
   "author": { "name": "Nour Eldin Shobier", "url": "https://github.com/NourEldinShobier" },
   "repository": "https://github.com/NourEldinShobier/deepseek-search",

@@ -41,6 +41,8 @@ for await (const piece of Bun.stdin.stream()) {
       continue;
     }
     if (q.startsWith('paced-empty') && !again) { reply(debug([], [{ engine: 'ddg', status: 'paced:2' }])); continue; }
+    if (q.startsWith('slow') && !again) { reply(debug([], [{ engine: 'ddg', status: 'not-asked' }, { engine: 'feed', status: 'no-results' }, { engine: 'brave', status: 'late' }])); continue; }
+    if (q.startsWith('settled')) { reply(debug([], [{ engine: 'ddg', status: 'late' }, { engine: 'brave', status: 'no-results' }])); continue; }
     if (q.startsWith('background')) { reply(debug([], [{ engine: 'ddg', status: 'no-results' }, { engine: 'gdelt', status: 'paced:2' }, { engine: 'bing-news', status: 'paced:4' }, { engine: 'bing', status: 'paced:16' }])); continue; }
     if (q.startsWith('site:flat.example/')) {
       // Empty on the deep path; widened to the first segment it fails.
@@ -214,6 +216,17 @@ describe('pacing', () => {
     const out = await server([['search', { query: 'quiet' }], ['search', { query: 'nothing' }]]);
     expect(calls().length).toBe(2);
     expect(out[0]).toContain('DeepSeek (DonSeTch returned nothing [ddg:no-results])');
+  }, 30_000);
+
+  test('retried when every web engine asked was late, not when one of them answered', async () => {
+    forget();
+    const [slow] = await server([['search', { query: 'slow x' }]]);
+    expect(slow).toEndWith('Answered by DonSeTch');
+    expect(calls().length).toBe(2);
+    forget();
+    const [settled] = await server([['search', { query: 'settled x' }]]);
+    expect(settled).toContain('returned nothing [ddg:late, brave:no-results]');
+    expect(calls().length).toBe(1);
   }, 30_000);
 
   test('a long or background-engine pace is not retried', async () => {

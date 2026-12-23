@@ -47,7 +47,7 @@ On the local path:
 - The top 3 results get the best matching passage of the page (about 700 characters, 4 s limit for all, no browser). `need_content` reads up to 8 pages.
 - `site:`, `-site:`, `-term` and `"phrase"` are checked against the results, and dropped results are counted in the output. A phrase is looked for in the title, snippet and page text.
 - `lang:` is passed to DonSeTch.
-- DonSeTch skips an engine that is asked too often, so searches start 2 at once, then one every 2 seconds. A search that still finds the engines busy is retried once.
+- DonSeTch skips an engine that is asked too often, so searches start 2 at once, then one every 2 seconds. A search that finds the engines busy, or gets no answer from them in time, is retried once.
 - A `site:` path with two or more segments that finds nothing is searched again with its first segment only, then filtered by the full path.
 - `after:` and `before:` need publication dates, which DonSeTch often lacks; such queries usually go to DeepSeek. So does a query with more than one `site:`.
 

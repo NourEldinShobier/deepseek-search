@@ -129,7 +129,7 @@ async function startDaemon(bin: string): Promise<Daemon> {
       child.stdin!.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
     });
   try {
-    await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'deepseek-search', version: '0.2.1' } }, searchTimeout());
+    await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'deepseek-search', version: '0.2.2' } }, searchTimeout());
   } catch (e) {
     killTree(child);
     throw e;
@@ -162,7 +162,7 @@ const reason = (m: any): string =>
     .trim()
     .slice(0, 300);
 
-/** `engines` says what each engine did when there are no hits. Retries once when pacing caused the miss. Ends by `by`, except a first search that need not wait. */
+/** `engines` says what each engine did when there are no hits. Retries once when pacing or slow engines caused the miss. Ends by `by`, except a first search that need not wait. */
 export async function donsetchSearch(bin: string, query: string, count: number, by: number, lang?: string, mustFit = false): Promise<{ hits: Hit[]; engines: string }> {
   const ms = searchTimeout();
   // Connect before queueing, so that a slow start does not bunch up the calls after their slots.
@@ -190,11 +190,14 @@ export async function donsetchSearch(bin: string, query: string, count: number, 
     const why = failed ? reason(m) : '';
     // Only a short wait on a web engine clears by the retry; the niche ones (gdelt) are often paced for much longer.
     const paced = /(^|[\s,])(ddg|bing|yahoo|brave|yandex|google-cse):paced:[1-4]\b/.test(`${engines} ${why}`) && (!failed || why.includes('all engines failed'));
+    // Every web engine it asked was still working at its deadline; one that answered, even with nothing, settles it.
+    const web = (status: string) => new RegExp(`(^|\\s)(ddg|bing|yahoo|brave|yandex|google-cse):(${status})\\b`).test(engines);
+    const slow = !failed && web('late') && !web('ok|thin|cached|degraded|no-results|off-query|empty-parse');
     const miss = (late: string) => {
       if (failed) throw new Error(why + late);
       return { hits: [], engines: engines.slice(0, 300) + late };
     };
-    if (!paced || retried) return miss('');
+    if (!(paced || slow) || retried) return miss('');
     giveUp = () => miss('; no time left to retry');
     bound = await slot(by, true, Date.now() + paceMs());
     if (bound === null) return giveUp();
