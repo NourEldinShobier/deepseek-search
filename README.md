@@ -30,14 +30,14 @@ Without a key the local tools work alone. Needs [Bun](https://bun.sh) 1.2+. Fire
 
 | Tool | Does |
 |---|---|
-| `search` | Ranked results with a summary each. Supports `site:`, `-site:`, `"phrase"`, `-term`, `lang:`, `after:`, `before:`. `more_queries` runs up to 4 more queries in parallel and merges them without duplicates. `need_content` adds page text. DeepSeek results also carry a score (0–3) and source authority (0–4). |
+| `search` | Ranked results with a summary each. Supports `site:`, `-site:`, `"phrase"`, `-term`, `lang:`, `after:`, `before:`. `more_queries` adds up to 4 more queries to the same call and merges the results without duplicates. `need_content` adds page text. DeepSeek results also carry a score (0–3) and source authority (0–4). |
 | `fetch` | One public page or PDF as Markdown, in 20,000-character pieces (`offset` continues). Loopback, private and link-local hosts are refused, and WebFetch is unlocked for that URL. A DNS answer in `198.18.0.0/15` (fake-IP VPNs) does not count as private. |
 
 ## How it chooses
 
 | Tool | First | DeepSeek takes over when |
 |---|---|---|
-| `search` | DonSeTch | it is not installed, errors, times out (15 s), returns nothing, or cannot honour an operator |
+| `search` | DonSeTch | it is not installed, errors, times out (15 s), returns nothing, cannot honour an operator, or its turn would come too late |
 | `fetch` | Firecrawl Local | it is not installed, errors, times out (45 s), gets HTTP 4xx/5xx, or returns no text |
 
 With a local tool installed, the output ends with the engine that answered and, on fallback, why.
@@ -47,6 +47,8 @@ On the local path:
 - The top 3 results get the best matching passage of the page (about 700 characters, 4 s limit for all, no browser). `need_content` reads up to 8 pages.
 - `site:`, `-site:`, `-term` and `"phrase"` are checked against the results, and dropped results are counted in the output. A phrase is looked for in the title, snippet and page text.
 - `lang:` is passed to DonSeTch.
+- DonSeTch skips an engine that is asked too often, so searches start 2 at once, then one every 2 seconds. A search that still finds the engines busy is retried once.
+- A `site:` path with two or more segments that finds nothing is searched again with its first segment only, then filtered by the full path.
 - `after:` and `before:` need publication dates, which DonSeTch often lacks; such queries usually go to DeepSeek. So does a query with more than one `site:`.
 
 One `donsetch mcp` process is started on the first search, reused, and stopped with the server. Its settings are written to the cache folder; your own DonSeTch config is not read or changed. Firecrawl Local runs as one process per page, because its server kept 767 MB of Chrome after use.
@@ -86,6 +88,8 @@ $0.75 per 1,000 successful searches and the same per 1,000 fetches. Empty result
 | Variable | Default | |
 |---|---|---|
 | `DEEPSEEK_API_KEY` | — | Needed for DeepSeek; optional with the local tools |
+| `DEEPSEEK_SEARCH_LOCAL_PACE_MS` | `2000` | Time between DonSeTch searches after the first 2 |
+| `DEEPSEEK_SEARCH_LOCAL_BUDGET_MS` | `28000` | Time DonSeTch gets for all queries of one call |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | For a proxy or a test server |
 | `DEEPSEEK_SEARCH_CACHE` | `~/.cache/deepseek-search` | Where the fallback marker and DonSeTch's config and cache live |
 | `DEEPSEEK_SEARCH_LOCAL` | on | `off` turns the local tools off |

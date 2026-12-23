@@ -25,6 +25,10 @@ const PASSAGE_MS = 4000;
 const CONTENT_RESULTS = 8;
 const CONTENT_MS = 12_000;
 const FETCH_MS = 45_000;
+/** DonSeTch's share of one search: with page reading (up to 16 s) after it, the local path stays under 45 s. */
+const SEARCH_BUDGET_MS = 28_000;
+/** How many results to ask for when a deep site: path has to be widened. */
+const WIDE_COUNT = 20;
 const PAGE_CACHE_MS = 5 * 60_000;
 
 /** DeepSeek's Markdown backslash-escapes most punctuation (`\#`, `\.`, `\(`); the escapes only cost tokens. */
@@ -130,20 +134,31 @@ async function applyOperators(hits: Result[], ops: Operators): Promise<{ results
   return { results, notes };
 }
 
-async function searchLocal(bin: string, query: string, count: number): Promise<Answer> {
+/** `widened` holds the widened site: searches of one call, so that queries which widen alike search once. */
+async function searchLocal(bin: string, query: string, count: number, by: number, widened: Map<string, ReturnType<typeof donsetchSearch>>): Promise<Answer> {
   const ops = parseOperators(query);
   if (ops.unsupported) throw new LocalMiss(ops.unsupported);
-  const hits = await donsetchSearch(bin, ops.query, count, ops.lang).catch((e: Error) => {
+  let found = await donsetchSearch(bin, ops.query, count, by, ops.lang).catch((e: Error) => {
     throw new LocalMiss(`failed: ${e.message}`);
   });
-  const results: Result[] = hits
+  // DonSeTch finds nothing on a deep site: path where its first segment still works; the full path is filtered below.
+  const [host, first, second] = ops.site?.split('/') ?? [];
+  if (second && !found.hits.some((h) => h.url && onSite(h.url, ops.site!))) {
+    const wide = ops.query.replace(/(^|\s)site:\S+/i, (_, gap) => `${gap}site:${host}/${first}`);
+    const key = `${ops.lang} ${wide}`;
+    const search = widened.get(key) ?? donsetchSearch(bin, wide, Math.max(count, WIDE_COUNT), by, ops.lang, true);
+    widened.set(key, search);
+    // If it cannot run or fails, the first answer still stands.
+    found = await search.catch(() => found);
+  }
+  const results: Result[] = found.hits
     .filter((h) => h.url)
     .map((h) => {
       // DonSeTch puts a known publication date in front of the snippet.
       const dated = /^(\d{4}-\d{2}-\d{2}) · /.exec(h.snippet ?? '');
       return { title: h.title, url: h.url, summary: (h.snippet ?? '').slice(dated?.[0].length ?? 0), date: dated?.[1], site_name: URL.parse(h.url!)?.hostname };
     });
-  if (!results.length) throw new LocalMiss('returned nothing');
+  if (!results.length) throw new LocalMiss(`returned nothing${found.engines ? ` [${found.engines}]` : ''}`);
   const applied = await applyOperators(results, ops);
   return { engine: 'DonSeTch', results: applied.results.slice(0, count), notes: applied.notes };
 }
@@ -175,6 +190,8 @@ const searchProgram = (a: Record<string, unknown>) =>
     const extra = (Array.isArray(a.more_queries) ? a.more_queries : []).map((q) => String(q).trim().slice(0, 128)).filter(Boolean);
     const queries = [...new Set([query, ...extra])].slice(0, 1 + MAX_EXTRA_QUERIES);
     const bin = localSearch();
+    const by = Date.now() + (Number(process.env.DEEPSEEK_SEARCH_LOCAL_BUDGET_MS) || SEARCH_BUDGET_MS);
+    const widened = new Map<string, ReturnType<typeof donsetchSearch>>();
 
     const deepseek = (q: string, why?: string): Effect.Effect<Answer, ToolError> =>
       search({ query: q, count, need_content: needContent, ...question }).pipe(
@@ -197,7 +214,7 @@ const searchProgram = (a: Record<string, unknown>) =>
     const one = (q: string): Effect.Effect<Answer, ToolError> =>
       !bin
         ? deepseek(q)
-        : Effect.tryPromise({ try: () => searchLocal(bin, q, count), catch: (e) => (e as Error).message }).pipe(
+        : Effect.tryPromise({ try: () => searchLocal(bin, q, count, by, widened), catch: (e) => (e as Error).message }).pipe(
             Effect.catch((why) => {
               if (apiKey()) return deepseek(q, why);
               noteSearchFailure();
@@ -318,7 +335,7 @@ export const tools: Tool[] = [
           type: 'array',
           items: { type: 'string' },
           maxItems: MAX_EXTRA_QUERIES,
-          description: `Up to ${MAX_EXTRA_QUERIES} extra queries run in parallel; results are merged best-first and duplicate URLs removed`,
+          description: `Up to ${MAX_EXTRA_QUERIES} extra queries, searched in the same call (local searches start spaced out); results are merged best-first and duplicate URLs removed`,
         },
         count: { type: 'integer', minimum: 1, maximum: 50, description: 'Results per query (default 8)' },
         question: { type: 'string', description: "The user's original question, if it differs from the query (helps ranking)" },
