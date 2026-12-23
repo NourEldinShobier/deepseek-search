@@ -33,7 +33,7 @@ afterAll(() => {
   rmSync(cache, { recursive: true, force: true });
 });
 
-const env = (key = 'sk-e2e') => ({ ...process.env, DEEPSEEK_API_KEY: key, DEEPSEEK_BASE_URL: `http://localhost:${fake.port}`, DEEPSEEK_SEARCH_CACHE: cache });
+const env = (key = 'sk-e2e') => ({ ...process.env, DEEPSEEK_API_KEY: key, DEEPSEEK_SEARCH_LOCAL: 'off', DEEPSEEK_BASE_URL: `http://localhost:${fake.port}`, DEEPSEEK_SEARCH_CACHE: cache });
 
 /** Sends JSON-RPC lines to the MCP server and returns the replies by id. */
 async function mcp(requests: (object | string)[], key?: string): Promise<Map<unknown, any>> {
@@ -148,7 +148,7 @@ describe.if(Boolean(process.env.DEEPSEEK_LIVE_KEY))('live DeepSeek API', () => {
     const proc = Bun.spawn(['bun', join(root, 'src/server.ts')], {
       stdin: 'pipe',
       stdout: 'pipe',
-      env: { ...process.env, DEEPSEEK_API_KEY: process.env.DEEPSEEK_LIVE_KEY, DEEPSEEK_BASE_URL: '', DEEPSEEK_SEARCH_CACHE: cache },
+      env: { ...process.env, DEEPSEEK_API_KEY: process.env.DEEPSEEK_LIVE_KEY, DEEPSEEK_BASE_URL: '', DEEPSEEK_SEARCH_CACHE: cache, DEEPSEEK_SEARCH_LOCAL: 'off' },
     });
     proc.stdin.write(`${JSON.stringify(toolCall(1, 'search', { query: 'site:nodejs.org Node.js LTS', count: 3 }))}\n`);
     proc.stdin.flush();

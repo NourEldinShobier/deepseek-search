@@ -1,10 +1,11 @@
-/** deepseek-search: an MCP server (stdio, newline-delimited JSON-RPC 2.0) over DeepSeek's Search and Fetch APIs. */
+/** deepseek-search: an MCP server (stdio, newline-delimited JSON-RPC 2.0) over local search and page-reading tools, with DeepSeek's APIs as fallback. */
+import { stopLocal } from './local';
 import { tools } from './tools';
 
 type Id = string | number | null;
 interface Message { jsonrpc?: string; id?: Id; method?: string; params?: Record<string, unknown> }
 
-const VERSION = '0.1.2';
+const VERSION = '0.2.0';
 const INSTRUCTIONS =
   'Web access goes through this server: use search to find pages and fetch to read one. They replace the built-in WebSearch and WebFetch, ' +
   'which are only for when a call here fails (the error says so).';
@@ -52,6 +53,14 @@ if (import.meta.main) {
     const reply = await handle(msg).catch((e) => ({ jsonrpc: '2.0', id: msg.id ?? null, error: { code: -32603, message: (e as Error).message } }));
     if (reply) send(reply);
   };
+  // The local tools' processes must not outlive the server.
+  process.on('exit', stopLocal);
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => process.exit(0));
+  const pending = new Set<Promise<unknown>>();
+  const track = (line: string) => {
+    const p: Promise<unknown> = dispatch(line).finally(() => pending.delete(p));
+    pending.add(p);
+  };
   const decoder = new TextDecoder();
   let buf = '';
   for await (const piece of Bun.stdin.stream()) {
@@ -59,8 +68,10 @@ if (import.meta.main) {
     for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
       const line = buf.slice(0, i).trim();
       buf = buf.slice(i + 1);
-      if (line) void dispatch(line);
+      if (line) track(line);
     }
   }
-  if (buf.trim()) void dispatch(buf.trim());
+  if (buf.trim()) track(buf.trim());
+  await Promise.allSettled([...pending]);
+  stopLocal();
 }

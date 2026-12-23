@@ -26,6 +26,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'ds-'));
   process.env.DEEPSEEK_SEARCH_CACHE = dir;
   process.env.DEEPSEEK_API_KEY = 'sk-test';
+  process.env.DEEPSEEK_SEARCH_LOCAL = 'off';
 });
 afterEach(() => {
   globalThis.fetch = realFetch;
